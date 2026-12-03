@@ -18,10 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import com.journeyapps.barcodescanner.ScanContract
@@ -35,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +46,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.proyectocapebeapp.ui.components.DatosVuelo
+import com.example.proyectocapebeapp.ui.components.GrupoVuelos
+import com.example.proyectocapebeapp.ui.components.FiltroListaVuelos
+import com.example.proyectocapebeapp.ui.components.OrdenVuelos
+import com.example.proyectocapebeapp.ui.components.TarjetaVueloAdmin
+import com.example.proyectocapebeapp.ui.components.filtrarVuelos
 import com.example.proyectocapebeapp.ui.viewmodel.EmbarqueViewModel
 
 private val BluePrimary = Color(0xFF0D47A1)
@@ -60,7 +68,11 @@ fun RegistrarEmbarqueScreen(
     onNavigateToAdmin: () -> Unit,
     viewModel: EmbarqueViewModel = viewModel()
 ) {
-    val vuelos = viewModel.vuelos.sortedByDescending { it.id }
+    val vuelos = viewModel.vuelos
+    var busqueda by remember { mutableStateOf("") }
+    var orden by remember { mutableStateOf(OrdenVuelos.PROXIMOS) }
+    var grupo by remember { mutableStateOf(GrupoVuelos.VIGENTES) }
+    val vuelosFiltrados = filtrarVuelos(vuelos, busqueda, orden, grupo = grupo)
     val vueloSeleccionado = viewModel.vueloSeleccionado
     val pasajeros = viewModel.pasajeros
 
@@ -102,7 +114,7 @@ fun RegistrarEmbarqueScreen(
 
             Column {
                 Text(
-                    text = "Control de Participacion",
+                    text = "Control de participación",
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontWeight = FontWeight.Bold,
                         color = TextDark
@@ -110,7 +122,7 @@ fun RegistrarEmbarqueScreen(
                 )
 
                 Text(
-                    text = "Registra la participacion de los pasajeros",
+                    text = "Registra la participación de los pasajeros",
                     style = MaterialTheme.typography.bodySmall.copy(
                         color = TextMuted
                     )
@@ -135,116 +147,40 @@ fun RegistrarEmbarqueScreen(
         }
 
         if (vueloSeleccionado == null) {
-            Text(
-                text = "Selecciona un vuelo",
-                fontWeight = FontWeight.SemiBold,
-                color = TextDark
-            )
+            FiltroListaVuelos(busqueda, { busqueda = it }, orden, { orden = it }, vuelosFiltrados.size, vuelos.size, grupo, { grupo = it })
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             if (viewModel.cargando) {
-                Text("Cargando vuelos...", color = TextMuted)
-            }
-
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f)
-            ) {
-                items(vuelos) { vuelo ->
-                    Card(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = CardBg
-                        ),
-                        elevation = CardDefaults.cardElevation(
-                            defaultElevation = 2.dp
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-                            val partes = vuelo.fecha.split("-")
-                            val fecha = if (partes.size == 3) {
-                                "${partes[2]}/${partes[1]}/${partes[0]}"
-                            } else {
-                                vuelo.fecha
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.CalendarToday,
-                                        contentDescription = null,
-                                        tint = BlueSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-
-                                    Spacer(modifier = Modifier.width(6.dp))
-
-                                    Text(fecha, color = TextDark)
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        Icons.Default.Schedule,
-                                        contentDescription = null,
-                                        tint = BlueSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-
-                                    Spacer(modifier = Modifier.width(6.dp))
-
-                                    Text(
-                                        vuelo.hora.take(5),
-                                        color = TextDark
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            Text(
-                                text = "${vuelo.origen} - ${vuelo.destino}",
-                                color = TextMuted,
-                                fontSize = 13.sp
-                            )
-
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text("Cargando vuelos...", color = TextMuted)
+                }
+            } else if (vuelosFiltrados.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(if (vuelos.isEmpty()) "No hay vuelos registrados." else "No se encontraron vuelos.", color = TextMuted)
+                }
+            } else {
+                LazyColumn(
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    items(vuelosFiltrados, key = { it.id }) { vuelo ->
+                        TarjetaVueloAdmin(vuelo, "Capacidad: ${vuelo.cupos} pasajeros") {
                             Spacer(modifier = Modifier.height(12.dp))
-
                             Button(
-                                onClick = {
-                                    viewModel.seleccionarVuelo(vuelo)
-                                },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = BlueSecondary
-                                ),
+                                onClick = { viewModel.seleccionarVuelo(vuelo) },
+                                colors = ButtonDefaults.buttonColors(containerColor = BlueSecondary),
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    "Ver pasajeros",
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Ver pasajeros", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
         } else {
-            Text(
-                text = "Vuelo: ${vueloSeleccionado.fecha} - ${vueloSeleccionado.hora.take(5)}",
-                fontWeight = FontWeight.Bold,
-                color = BluePrimary
-            )
+            DatosVuelo(vueloSeleccionado)
 
             Spacer(modifier = Modifier.height(12.dp))
             Button(
@@ -290,7 +226,7 @@ fun RegistrarEmbarqueScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    items(pasajeros) { pasajero ->
+                    items(pasajeros, key = { it.id }) { pasajero ->
                         val embarque = viewModel.embarques.firstOrNull {
                             it.inscripcionId == pasajero.id
                         }
@@ -432,6 +368,7 @@ fun RegistrarEmbarqueScreen(
             Spacer(modifier = Modifier.height(12.dp))
 
             OutlinedButton(
+                enabled = !viewModel.cargando && !viewModel.registrando,
                 onClick = {
                     viewModel.volverAVuelos()
                 },

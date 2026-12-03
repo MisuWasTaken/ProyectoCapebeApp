@@ -21,16 +21,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -46,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -54,6 +51,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.proyectocapebeapp.model.PasajeroInscritoModel
 import com.example.proyectocapebeapp.model.VueloResponse
+import com.example.proyectocapebeapp.ui.components.DatosVuelo
+import com.example.proyectocapebeapp.ui.components.GrupoVuelos
+import com.example.proyectocapebeapp.ui.components.FiltroListaVuelos
+import com.example.proyectocapebeapp.ui.components.OrdenVuelos
+import com.example.proyectocapebeapp.ui.components.TarjetaVueloAdmin
+import com.example.proyectocapebeapp.ui.components.filtrarVuelos
 import com.example.proyectocapebeapp.ui.viewmodel.InscripcionViewModel
 import com.example.proyectocapebeapp.ui.viewmodel.JornadaViewModel
 
@@ -73,7 +76,11 @@ fun VerInscritosScreen(
     inscripcionViewModel: InscripcionViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    val vuelos = jornadaViewModel.vuelosBackend.sortedByDescending { it.id }
+    val vuelos = jornadaViewModel.vuelosBackend
+    var busqueda by remember { mutableStateOf("") }
+    var orden by remember { mutableStateOf(OrdenVuelos.PROXIMOS) }
+    var grupo by remember { mutableStateOf(GrupoVuelos.VIGENTES) }
+    val vuelosFiltrados = filtrarVuelos(vuelos, busqueda, orden, grupo = grupo)
     val pasajeros = inscripcionViewModel.pasajerosInscritos
 
     var vueloSeleccionado by remember { mutableStateOf<VueloResponse?>(null) }
@@ -160,82 +167,43 @@ fun VerInscritosScreen(
 
         when {
             vueloActual == null -> {
-                Text(
-                    text = "Selecciona un vuelo para ver sus pasajeros",
-                    fontWeight = FontWeight.SemiBold,
-                    color = TextDark,
-                    fontSize = 15.sp
-                )
+                FiltroListaVuelos(busqueda, { busqueda = it }, orden, { orden = it }, vuelosFiltrados.size, vuelos.size, grupo, { grupo = it })
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-                LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    items(vuelos) { vuelo ->
-                        val cupos = inscripcionViewModel.cuposBackend[vuelo.id] ?: 0
+                if (jornadaViewModel.cargandoVuelos) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text("Cargando vuelos...", color = TextMuted)
+                    }
+                } else if (vuelosFiltrados.isEmpty()) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Text(if (vuelos.isEmpty()) "No hay vuelos registrados." else "No se encontraron vuelos.", color = TextMuted)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        items(vuelosFiltrados, key = { it.id }) { vuelo ->
+                            val cupos = inscripcionViewModel.cuposBackend[vuelo.id]
+                            val detalle = if (cupos == null) "Capacidad: ${vuelo.cupos} · Cupos por confirmar"
+                            else "Cupos libres: $cupos / ${vuelo.cupos}"
 
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = CardBg
-                            ),
-                            elevation = CardDefaults.cardElevation(
-                                defaultElevation = 2.dp
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    InfoRowSimple(
-                                        Icons.Default.CalendarToday,
-                                        "Fecha",
-                                        fechaPantalla(vuelo.fecha)
-                                    )
-
-                                    InfoRowSimple(
-                                        Icons.Default.Schedule,
-                                        "Hora",
-                                        vuelo.hora.take(5)
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                InfoRowSimple(
-                                    Icons.Default.EventSeat,
-                                    "Cupos Libres",
-                                    "$cupos / ${vuelo.cupos}"
-                                )
-
-                                Spacer(modifier = Modifier.height(14.dp))
-
+                            TarjetaVueloAdmin(vuelo, detalle) {
+                                Spacer(modifier = Modifier.height(12.dp))
                                 Button(
                                     onClick = {
                                         vueloSeleccionado = vuelo
-
                                         inscripcionViewModel.cargarPasajerosInscritos(
                                             context = context,
                                             jornadaId = vuelo.id
                                         )
                                     },
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = BlueSecondary
-                                    ),
+                                    colors = ButtonDefaults.buttonColors(containerColor = BlueSecondary),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        "Ver pasajeros inscritos",
-                                        fontWeight = FontWeight.Bold
-                                    )
+                                    Text("Ver pasajeros inscritos", fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -244,30 +212,21 @@ fun VerInscritosScreen(
             }
 
             pasajeroActual == null -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "Vuelo: ${fechaPantalla(vueloActual.fecha)} - ${vueloActual.hora.take(5)}",
-                            fontWeight = FontWeight.Bold,
-                            color = BluePrimary,
-                            fontSize = 15.sp
-                        )
-
-                        Text(
-                            text = "Pasajeros inscritos: ${pasajeros.size}",
-                            color = TextMuted,
-                            fontSize = 12.sp
-                        )
-                    }
-                }
+                DatosVuelo(vueloActual)
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = if (inscripcionViewModel.cargandoPasajeros) "Cargando pasajeros..." else "Pasajeros inscritos: ${pasajeros.size}",
+                    color = TextMuted,
+                    fontSize = 13.sp
+                )
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                if (pasajeros.isEmpty()) {
+                if (inscripcionViewModel.cargandoPasajeros) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = BlueSecondary)
+                    }
+                } else if (pasajeros.isEmpty()) {
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -297,7 +256,7 @@ fun VerInscritosScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(pasajeros) { pasajero ->
+                        items(pasajeros, key = { it.inscripcionId }) { pasajero ->
                             Card(
                                 shape = RoundedCornerShape(16.dp),
                                 colors = CardDefaults.cardColors(
@@ -413,6 +372,7 @@ fun VerInscritosScreen(
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Button(
+                    enabled = !inscripcionViewModel.cargandoPasajeros,
                     onClick = {
                         vueloSeleccionado = null
                         pasajeroSeleccionado = null
@@ -435,11 +395,8 @@ fun VerInscritosScreen(
                     fontSize = 16.sp
                 )
 
-                Text(
-                    text = "Vuelo actual: ${fechaPantalla(vueloActual.fecha)} - ${vueloActual.hora.take(5)}",
-                    color = TextMuted,
-                    fontSize = 13.sp
-                )
+                Spacer(modifier = Modifier.height(8.dp))
+                DatosVuelo(vueloActual)
 
                 Spacer(modifier = Modifier.height(12.dp))
 
@@ -465,7 +422,9 @@ fun VerInscritosScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No hay vuelos posteriores con cupos disponibles.",
+                            text = if (vuelos.any { it.id != vueloActual.id && it.id !in inscripcionViewModel.cuposBackend })
+                                "Aún no se confirman todos los cupos disponibles."
+                            else "No hay vuelos posteriores con cupos disponibles.",
                             color = TextMuted,
                             fontWeight = FontWeight.Medium
                         )
@@ -475,80 +434,41 @@ fun VerInscritosScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        items(vuelosValidos) { nuevoVuelo ->
+                        items(vuelosValidos.sortedWith(compareBy<VueloResponse> { it.fecha }.thenBy { it.hora }), key = { it.id }) { nuevoVuelo ->
                             val cupos =
                                 inscripcionViewModel.cuposBackend[nuevoVuelo.id] ?: 0
 
-                            Card(
-                                shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(
-                                    containerColor = CardBg
-                                ),
-                                elevation = CardDefaults.cardElevation(
-                                    defaultElevation = 2.dp
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(16.dp)
+                            TarjetaVueloAdmin(nuevoVuelo, "Cupos libres: $cupos / ${nuevoVuelo.cupos}") {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = {
+                                        inscripcionViewModel.cambiarVuelo(
+                                            context = context,
+                                            inscripcionId = pasajeroActual.inscripcionId,
+                                            nuevaJornadaId = nuevoVuelo.id,
+                                            onSuccess = {
+                                                jornadaViewModel.cargarVuelosBackend()
+
+                                                inscripcionViewModel.cargarPasajerosInscritos(
+                                                    context = context,
+                                                    jornadaId = vueloActual.id
+                                                )
+
+                                                inscripcionViewModel.cargarCuposBackend(vuelos)
+                                                pasajeroSeleccionado = null
+                                            }
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = StatusGreen
+                                    ),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        InfoRowSimple(
-                                            Icons.Default.CalendarToday,
-                                            "Fecha",
-                                            fechaPantalla(nuevoVuelo.fecha)
-                                        )
-
-                                        InfoRowSimple(
-                                            Icons.Default.Schedule,
-                                            "Hora",
-                                            nuevoVuelo.hora.take(5)
-                                        )
-                                    }
-
-                                    Spacer(modifier = Modifier.height(8.dp))
-
-                                    InfoRowSimple(
-                                        Icons.Default.EventSeat,
-                                        "Cupos Libres",
-                                        "$cupos cupos"
+                                    Text(
+                                        "Confirmar cambio a este vuelo",
+                                        fontWeight = FontWeight.Bold
                                     )
-
-                                    Spacer(modifier = Modifier.height(12.dp))
-
-                                    Button(
-                                        onClick = {
-                                            inscripcionViewModel.cambiarVuelo(
-                                                context = context,
-                                                inscripcionId = pasajeroActual.inscripcionId,
-                                                nuevaJornadaId = nuevoVuelo.id,
-                                                onSuccess = {
-                                                    jornadaViewModel.cargarVuelosBackend()
-
-                                                    inscripcionViewModel.cargarPasajerosInscritos(
-                                                        context = context,
-                                                        jornadaId = vueloActual.id
-                                                    )
-
-                                                    inscripcionViewModel.cargarCuposBackend(vuelos)
-                                                    pasajeroSeleccionado = null
-                                                }
-                                            )
-                                        },
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = StatusGreen
-                                        ),
-                                        shape = RoundedCornerShape(10.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            "Confirmar cambio a este vuelo",
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
                                 }
                             }
                         }
@@ -600,47 +520,3 @@ fun VerInscritosScreen(
     }
 }
 
-@Composable
-private fun InfoRowSimple(
-    icon: ImageVector,
-    label: String,
-    value: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = BlueSecondary,
-            modifier = Modifier.size(16.dp)
-        )
-
-        Spacer(modifier = Modifier.width(6.dp))
-
-        Column {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                color = TextMuted
-            )
-
-            Text(
-                text = value,
-                fontSize = 13.sp,
-                color = TextDark,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-private fun fechaPantalla(fecha: String): String {
-    val partes = fecha.split("-")
-
-    return if (partes.size == 3) {
-        "${partes[2].toInt()}/${partes[1].toInt()}/${partes[0]}"
-    } else {
-        fecha
-    }
-}

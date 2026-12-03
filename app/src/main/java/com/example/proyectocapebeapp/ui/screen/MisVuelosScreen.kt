@@ -53,6 +53,10 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.proyectocapebeapp.ui.components.OrdenVuelos
+import com.example.proyectocapebeapp.ui.components.filtrarVuelos
+import com.example.proyectocapebeapp.ui.components.estadoVueloPantalla
+import com.example.proyectocapebeapp.ui.components.esVueloHistorico
 import com.example.proyectocapebeapp.ui.viewmodel.InscripcionViewModel
 import com.example.proyectocapebeapp.ui.viewmodel.QrCheckInViewModel
 import androidx.compose.material.icons.filled.QrCode
@@ -74,7 +78,7 @@ fun MisVuelosScreen(
     var inscripcionQrActiva by remember { mutableStateOf<Long?>(null) }
     var descripcionVueloQr by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val vuelos = viewModel.misVuelos.sortedBy { "${it.fecha} ${it.hora}" }
+    val vuelos = filtrarVuelos(viewModel.misVuelos, "", OrdenVuelos.PROXIMOS)
     LaunchedEffect(Unit) {
         viewModel.cargarMisVuelos(
             context = context,
@@ -157,7 +161,14 @@ fun MisVuelosScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(vuelos) { vuelo ->
+                items(vuelos, key = { it.id }) { vuelo ->
+                    val historico = esVueloHistorico(vuelo)
+                    val estadoColor = when (vuelo.estado) {
+                        "CANCELADO" -> Color(0xFFDC2626)
+                        "FINALIZADO" -> TextMuted
+                        "CERRADO" -> Color(0xFFD97706)
+                        else -> StatusGreen
+                    }
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = CardBg),
@@ -173,7 +184,7 @@ fun MisVuelosScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "VUELO CONFIRMADO",
+                                    text = "VUELO #${vuelo.id}",
                                     fontWeight = FontWeight.ExtraBold,
                                     color = BlueSecondary,
                                     fontSize = 12.sp,
@@ -182,17 +193,24 @@ fun MisVuelosScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50.dp))
-                                        .background(StatusGreen.copy(alpha = 0.12f))
+                                        .background(estadoColor.copy(alpha = 0.12f))
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
                                 ) {
                                     Text(
-                                        text = if (vuelo.estado == "DISPONIBLE") "Inscrito" else vuelo.estado,
-                                        color = StatusGreen,
+                                        text = if (vuelo.estado == "DISPONIBLE") "Inscrito" else estadoVueloPantalla(vuelo.estado),
+                                        color = estadoColor,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "${vuelo.origen} → ${vuelo.destino}",
+                                fontWeight = FontWeight.Bold,
+                                color = TextDark,
+                                fontSize = 17.sp
+                            )
                             Spacer(modifier = Modifier.height(14.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -221,12 +239,16 @@ fun MisVuelosScreen(
                                         inscripcionQrActiva = inscripcionId
                                     }
                                 },
-                                enabled = inscripcionId != null,
+                                enabled = inscripcionId != null && !historico,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.QrCode, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Mostrar QR de check-in")
+                                Text(when (vuelo.estado) {
+                                    "FINALIZADO" -> "Check-in finalizado"
+                                    "CANCELADO" -> "Vuelo cancelado"
+                                    else -> "Mostrar QR de check-in"
+                                })
                             }
                         }
                     }

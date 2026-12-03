@@ -31,6 +31,9 @@ class JornadaViewModel : ViewModel() {
     var vuelosBackend by mutableStateOf<List<VueloResponse>>(emptyList())
         private set
 
+    var cargandoVuelos by mutableStateOf(false)
+        private set
+
     var errorVuelos by mutableStateOf<String?>(null)
         private set
 
@@ -56,11 +59,14 @@ class JornadaViewModel : ViewModel() {
 
     fun cargarVuelosBackend() {
         viewModelScope.launch {
+            cargandoVuelos = true
             try {
                 vuelosBackend = RetrofitVuelo.api.obtenerTodos()
                 errorVuelos = null
             } catch (e: Exception) {
                 errorVuelos = "No se pudieron cargar los vuelos."
+            } finally {
+                cargandoVuelos = false
             }
         }
     }

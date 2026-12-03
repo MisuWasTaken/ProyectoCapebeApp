@@ -38,6 +38,9 @@ class InscripcionViewModel : ViewModel() {
     var vuelosInscritos by mutableStateOf<List<Long>>(emptyList())
         private set
 
+    var cargandoPasajeros by mutableStateOf(false)
+        private set
+
     var pasajerosInscritos by mutableStateOf<List<PasajeroInscritoModel>>(emptyList())
         private set
 
@@ -166,6 +169,7 @@ class InscripcionViewModel : ViewModel() {
     }
     fun cargarPasajerosInscritos(context: Context, jornadaId: Long) {
         viewModelScope.launch {
+            cargandoPasajeros = true
             pasajerosInscritos = emptyList()
             try {
                 val inscripciones =
@@ -188,6 +192,8 @@ class InscripcionViewModel : ViewModel() {
                 mensaje = null
             } catch (e: Exception) {
                 mensaje = "No se pudieron cargar los pasajeros inscritos."
+            } finally {
+                cargandoPasajeros = false
             }
         }
     }
