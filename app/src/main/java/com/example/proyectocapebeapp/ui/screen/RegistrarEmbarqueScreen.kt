@@ -22,6 +22,10 @@ import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -59,6 +63,11 @@ fun RegistrarEmbarqueScreen(
     val vuelos = viewModel.vuelos.sortedByDescending { it.id }
     val vueloSeleccionado = viewModel.vueloSeleccionado
     val pasajeros = viewModel.pasajeros
+
+    val escanerQr = rememberLauncherForActivityResult(ScanContract()) { resultado ->
+        val contenido = resultado.contents
+        if (!contenido.isNullOrBlank()) viewModel.validarQrLeido(contenido)
+    }
 
     LaunchedEffect(Unit) {
         viewModel.cargarVuelos()
@@ -116,7 +125,8 @@ fun RegistrarEmbarqueScreen(
                 text = viewModel.mensaje ?: "",
                 color = if (
                     viewModel.mensaje == "Control iniciado correctamente." ||
-                    viewModel.mensaje == "Participacion actualizada correctamente."
+                    viewModel.mensaje == "Participacion actualizada correctamente." ||
+                    viewModel.mensaje == "Check-in verificado correctamente mediante QR."
                 ) StatusGreen else StatusRed,
                 fontSize = 13.sp
             )
@@ -236,6 +246,24 @@ fun RegistrarEmbarqueScreen(
                 color = BluePrimary
             )
 
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    escanerQr.launch(ScanOptions().apply {
+                        setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        setPrompt("Escanea el QR temporal mostrado por el pasajero")
+                        setBeepEnabled(false)
+                        setOrientationLocked(false)
+                    })
+                },
+                enabled = !viewModel.registrando && !viewModel.cargando,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = StatusGreen)
+            ) {
+                Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Escanear QR de check-in")
+            }
             Spacer(modifier = Modifier.height(12.dp))
 
             if (viewModel.cargando) {
@@ -359,31 +387,15 @@ fun RegistrarEmbarqueScreen(
 
                                     Spacer(modifier = Modifier.height(8.dp))
 
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Button(
-                                            onClick = {
-                                                viewModel.cambiarEstado(
-                                                    embarque,
-                                                    "EMBARCADO"
-                                                )
-                                            },
-                                            enabled = !viewModel.registrando &&
-                                                    embarque.estado != "EMBARCADO",
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = StatusGreen
-                                            ),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            Text(
-                                                "Participó",
-                                                fontSize = 12.sp
-                                            )
-                                        }
-
+                                    if (embarque.estado == "EMBARCADO") {
+                                        Text(
+                                            text = if (embarque.metodoVerificacion == "QR")
+                                                "Asistencia verificada mediante QR"
+                                            else "Asistencia registrada anteriormente",
+                                            fontSize = 12.sp,
+                                            color = StatusGreen
+                                        )
+                                    } else {
                                         Button(
                                             onClick = {
                                                 viewModel.cambiarEstado(
@@ -392,16 +404,21 @@ fun RegistrarEmbarqueScreen(
                                                 )
                                             },
                                             enabled = !viewModel.registrando &&
-                                                    embarque.estado != "NO_EMBARCADO",
+                                                embarque.estado != "NO_EMBARCADO" &&
+                                                viewModel.sePuedeMarcarAusencia(vueloSeleccionado),
                                             colors = ButtonDefaults.buttonColors(
                                                 containerColor = StatusRed
                                             ),
                                             shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
+                                            Text("No asistió", fontSize = 12.sp)
+                                        }
+                                        if (!viewModel.sePuedeMarcarAusencia(vueloSeleccionado)) {
                                             Text(
-                                                "No participó",
-                                                fontSize = 12.sp
+                                                "La ausencia se habilita una hora después del vuelo.",
+                                                fontSize = 11.sp,
+                                                color = TextMuted
                                             )
                                         }
                                     }

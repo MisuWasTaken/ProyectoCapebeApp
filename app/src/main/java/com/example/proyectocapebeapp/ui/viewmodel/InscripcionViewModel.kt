@@ -29,6 +29,9 @@ class InscripcionViewModel : ViewModel() {
     var misVuelos by mutableStateOf<List<VueloResponse>>(emptyList())
         private set
 
+    var inscripcionesDeMisVuelos by mutableStateOf<List<com.example.proyectocapebeapp.model.InscripcionResponse>>(emptyList())
+        private set
+
     var mensaje by mutableStateOf<String?>(null)
         private set
 
@@ -131,6 +134,7 @@ class InscripcionViewModel : ViewModel() {
 
                 val inscripciones = RetrofitInscripcion.api.obtenerPorEmail(usuario.email)
                 val ids = inscripciones.map { it.vueloId }
+                inscripcionesDeMisVuelos = inscripciones
 
                 misVuelos = RetrofitVuelo.api.obtenerTodos()
                     .filter { it.id in ids }

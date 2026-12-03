@@ -11,10 +11,14 @@ import com.example.proyectocapebeapp.data.api.RetrofitInscripcion
 import com.example.proyectocapebeapp.data.api.RetrofitVuelo
 import com.example.proyectocapebeapp.model.EmbarqueRequest
 import com.example.proyectocapebeapp.model.EmbarqueResponse
+import com.example.proyectocapebeapp.model.ValidarQrRequest
 import com.example.proyectocapebeapp.model.InscripcionResponse
 import com.example.proyectocapebeapp.model.VueloResponse
 import com.google.gson.Gson
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import retrofit2.HttpException
 import okhttp3.MediaType
 import okhttp3.RequestBody
@@ -120,8 +124,56 @@ class EmbarqueViewModel : ViewModel() {
         }
     }
 
+    // La confirmación positiva solo se hace a través del QR validado en el backend.
+    fun validarQrLeido(token: String) {
+        val vuelo = vueloSeleccionado ?: return
+        if (registrando || token.isBlank()) return
+        viewModelScope.launch {
+            registrando = true
+            mensaje = null
+            try {
+                val verificado = RetrofitEmbarque.api.validarQr(
+                    ValidarQrRequest(codigo = token)
+                )
+                // La respuesta de check-in no es un EmbarqueResponse completo.
+                // Consultar el estado actualizado conserva la foto y la auditoría.
+                embarques = RetrofitEmbarque.api.obtenerPorVuelo(vuelo.id)
+                mensaje = if (verificado.vueloId == vuelo.id)
+                    "Check-in verificado correctamente mediante QR."
+                else "QR confirmado para otro vuelo (#${verificado.vueloId})."
+            } catch (e: HttpException) {
+                mensaje = when (e.code()) {
+                    400 -> "El contenido del QR no es válido."
+                    401 -> "Tu sesión ha expirado."
+                    403 -> "No tienes permisos para verificar este QR."
+                    404 -> "No existe una inscripción correspondiente al QR."
+                    409 -> "El QR pertenece a otro vuelo, ya fue utilizado o el pasajero no puede registrarse."
+                    410 -> "El QR ha expirado. Pide al pasajero generar uno nuevo."
+                    503 -> "El servidor no está disponible. Inténtalo nuevamente."
+                    else -> "No se pudo validar el QR (${e.code()})."
+                }
+            } catch (e: Exception) {
+                mensaje = "No se pudo conectar con el servicio de check-in."
+            } finally {
+                registrando = false
+            }
+        }
+    }
+
+    // La ausencia solo puede registrarse después de la hora de vuelo más 60 minutos.
+    fun sePuedeMarcarAusencia(vuelo: VueloResponse): Boolean {
+        return try {
+            val formato = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale("es", "CL"))
+            formato.isLenient = false
+            val fecha = formato.parse("${vuelo.fecha} ${vuelo.hora}") ?: return false
+            System.currentTimeMillis() >= fecha.time + 60 * 60 * 1000L
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     fun cambiarEstado(embarque: EmbarqueResponse, estado: String) {
-        if (registrando || estado !in listOf("EMBARCADO", "NO_EMBARCADO")) {
+        if (registrando || estado != "NO_EMBARCADO" || embarque.estado == "EMBARCADO") {
             return
         }
 
@@ -130,15 +182,9 @@ class EmbarqueViewModel : ViewModel() {
             mensaje = null
 
             try {
-                val actualizado = RetrofitEmbarque.api.cambiarEstado(
-                    embarque.id,
-                    mapOf("estado" to estado)
-                )
-
-                embarques = embarques.map {
-                    if (it.id == actualizado.id) actualizado else it
-                }
-
+                RetrofitEmbarque.api.marcarNoAsistio(embarque.inscripcionId)
+                // No usar el PATCH antiguo: el backend bloquea las confirmaciones manuales.
+                embarques = RetrofitEmbarque.api.obtenerPorVuelo(embarque.vueloId)
                 mensaje = "Participacion actualizada correctamente."
 
             } catch (e: HttpException) {

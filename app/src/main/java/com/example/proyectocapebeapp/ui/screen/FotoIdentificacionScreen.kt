@@ -1,6 +1,9 @@
 package com.example.proyectocapebeapp.ui.screen
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -77,6 +80,15 @@ fun FotoIdentificacionScreen(
                 }
             )
         }
+    }
+
+    // El escáner QR también usa la cámara; pedimos el permiso antes de abrir
+    // la cámara externa de identificación para dispositivos Android modernos.
+    val solicitarPermisoCamara = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { concedido ->
+        if (concedido) launcherCamara.launch(null)
+        else Toast.makeText(context, "Debes permitir el acceso a la cámara.", Toast.LENGTH_SHORT).show()
     }
 
     LaunchedEffect(usuarioId) {
@@ -159,7 +171,12 @@ fun FotoIdentificacionScreen(
         Button(
             enabled = !viewModel.cargando,
             onClick = {
-                launcherCamara.launch(null)
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED) {
+                    launcherCamara.launch(null)
+                } else {
+                    solicitarPermisoCamara.launch(Manifest.permission.CAMERA)
+                }
             },
             colors = ButtonDefaults.buttonColors(containerColor = BluePrimary),
             shape = RoundedCornerShape(12.dp),

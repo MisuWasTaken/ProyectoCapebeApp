@@ -25,11 +25,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,9 +45,17 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import android.graphics.Bitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.proyectocapebeapp.ui.viewmodel.InscripcionViewModel
+import com.example.proyectocapebeapp.ui.viewmodel.QrCheckInViewModel
+import androidx.compose.material.icons.filled.QrCode
 private val BluePrimary = Color(0xFF0D47A1)
 private val BlueSecondary = Color(0xFF1976D2)
 private val BlueBackground = Color(0xFFF4F7FA)
@@ -53,8 +68,11 @@ private val StatusGreen = Color(0xFF16A34A)
 fun MisVuelosScreen(
     usuarioId: Int,
     onNavigateToInvitado: () -> Unit,
-    viewModel: InscripcionViewModel = viewModel()
+    viewModel: InscripcionViewModel = viewModel(),
+    qrViewModel: QrCheckInViewModel = viewModel()
 ) {
+    var inscripcionQrActiva by remember { mutableStateOf<Long?>(null) }
+    var descripcionVueloQr by remember { mutableStateOf("") }
     val context = LocalContext.current
     val vuelos = viewModel.misVuelos.sortedBy { "${it.fecha} ${it.hora}" }
     LaunchedEffect(Unit) {
@@ -193,6 +211,23 @@ fun MisVuelosScreen(
                                     value = vuelo.hora.take(5)
                                 )
                             }
+                            Spacer(modifier = Modifier.height(14.dp))
+                            val inscripcionId = viewModel.inscripcionesDeMisVuelos
+                                .firstOrNull { it.vueloId == vuelo.id }?.id
+                            OutlinedButton(
+                                onClick = {
+                                    if (inscripcionId != null) {
+                                        descripcionVueloQr = "Vuelo del ${vuelo.fecha} a las ${vuelo.hora.take(5)}"
+                                        inscripcionQrActiva = inscripcionId
+                                    }
+                                },
+                                enabled = inscripcionId != null,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.QrCode, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Mostrar QR de check-in")
+                            }
                         }
                     }
                 }
@@ -224,6 +259,58 @@ fun MisVuelosScreen(
             )
         }
     }
+
+    // El código solo se solicita mientras este diálogo está abierto.
+    val qrInscripcionId = inscripcionQrActiva
+    if (qrInscripcionId != null) {
+        LaunchedEffect(qrInscripcionId) {
+            while (true) {
+                qrViewModel.cargarQr(qrInscripcionId)
+                delay(25_000L) // El servidor emitirá tokens con vigencia de 30 segundos.
+            }
+        }
+        AlertDialog(
+            onDismissRequest = {
+                inscripcionQrActiva = null
+                qrViewModel.limpiar()
+            },
+            title = { Text("Check-in de pasajero") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(descripcionVueloQr, fontSize = 12.sp, color = TextMuted)
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val qr = qrViewModel.qr
+                    when {
+                        qrViewModel.cargando -> CircularProgressIndicator()
+                        qr != null -> {
+                            val imagen = remember(qr.token) { crearCodigoQr(qr.token) }
+                            Image(
+                                bitmap = imagen.asImageBitmap(),
+                                contentDescription = "Código QR temporal del vuelo",
+                                modifier = Modifier.size(230.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("Se renueva automáticamente cada 25 segundos.",
+                                fontSize = 12.sp, color = TextMuted)
+                            Text("Muéstralo personalmente al administrador.",
+                                fontSize = 12.sp, color = TextMuted)
+                        }
+                        qrViewModel.error != null -> Text(
+                            text = qrViewModel.error ?: "",
+                            color = Color.Red,
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    inscripcionQrActiva = null
+                    qrViewModel.limpiar()
+                }) { Text("Cerrar") }
+            }
+        )
+    }
 }
 @Composable
 private fun VueloInfoRow(
@@ -254,4 +341,18 @@ private fun VueloInfoRow(
             )
         }
     }
+}
+
+private fun crearCodigoQr(texto: String): Bitmap {
+    val matriz = QRCodeWriter().encode(texto, BarcodeFormat.QR_CODE, 360, 360)
+    val ancho = matriz.width
+    val alto = matriz.height
+    val colores = IntArray(ancho * alto)
+    for (y in 0 until alto) {
+        for (x in 0 until ancho) {
+            colores[y * ancho + x] = if (matriz[x, y]) android.graphics.Color.BLACK
+                                     else android.graphics.Color.WHITE
+        }
+    }
+    return Bitmap.createBitmap(colores, ancho, alto, Bitmap.Config.ARGB_8888)
 }

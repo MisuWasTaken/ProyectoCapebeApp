@@ -6,5 +6,7 @@ data class EmbarqueResponse(
     val vueloId: Long,
     val inscripcionId: Long,
     val estado: String,
-    val fotoUrl: String?
+    val fotoUrl: String?,
+    val metodoVerificacion: String? = null,
+    val verificadoEn: String? = null
 )

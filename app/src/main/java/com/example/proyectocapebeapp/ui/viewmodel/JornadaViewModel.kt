@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.proyectocapebeapp.data.api.RetrofitVuelo
 import com.example.proyectocapebeapp.data.database.AppDatabase
+import com.example.proyectocapebeapp.data.local.CatalogoChile
 import com.example.proyectocapebeapp.data.local.entity.JornadaEntity
 import com.example.proyectocapebeapp.model.JornadaModel
 import com.example.proyectocapebeapp.model.VueloRequest
@@ -33,11 +34,25 @@ class JornadaViewModel : ViewModel() {
     var errorVuelos by mutableStateOf<String?>(null)
         private set
 
-    var origen by mutableStateOf("")
+    companion object {
+        const val CUPO_MAXIMO = 6
+    }
+
+    var origenRegion by mutableStateOf("")
+        private set
+    var origenComuna by mutableStateOf("")
+        private set
+    var destinoRegion by mutableStateOf("")
+        private set
+    var destinoComuna by mutableStateOf("")
         private set
 
-    var destino by mutableStateOf("")
-        private set
+    val origen: String
+        get() = if (origenRegion.isNotBlank() && origenComuna.isNotBlank())
+            origenComuna else ""
+    val destino: String
+        get() = if (destinoRegion.isNotBlank() && destinoComuna.isNotBlank())
+            destinoComuna else ""
 
     fun cargarVuelosBackend() {
         viewModelScope.launch {
@@ -91,13 +106,29 @@ class JornadaViewModel : ViewModel() {
         )
     }
 
-    fun onOrigenChanged(valor: String) {
-        origen = valor
+    fun onOrigenRegionChanged(region: String) {
+        if (region !in CatalogoChile.regiones) return
+        origenRegion = region
+        origenComuna = ""
         uiState = uiState.copy(errorMessage = null)
     }
 
-    fun onDestinoChanged(valor: String) {
-        destino = valor
+    fun onOrigenComunaChanged(comuna: String) {
+        if (!CatalogoChile.esSeleccionValida(origenRegion, comuna)) return
+        origenComuna = comuna
+        uiState = uiState.copy(errorMessage = null)
+    }
+
+    fun onDestinoRegionChanged(region: String) {
+        if (region !in CatalogoChile.regiones) return
+        destinoRegion = region
+        destinoComuna = ""
+        uiState = uiState.copy(errorMessage = null)
+    }
+
+    fun onDestinoComunaChanged(comuna: String) {
+        if (!CatalogoChile.esSeleccionValida(destinoRegion, comuna)) return
+        destinoComuna = comuna
         uiState = uiState.copy(errorMessage = null)
     }
 
@@ -117,24 +148,34 @@ class JornadaViewModel : ViewModel() {
 
     fun onCrearJornadaClick(onSuccess: () -> Unit) {
 
-        if (
-            uiState.fecha.isBlank() ||
-            uiState.hora.isBlank() ||
-            uiState.cupos.isBlank() ||
-            origen.isBlank() ||
-            destino.isBlank()
-        ) {
+        val cupos = uiState.cupos.toIntOrNull()
+        if (cupos == null) {
             uiState = uiState.copy(
-                errorMessage = "Los campos no pueden estar vacios."
+                errorMessage = "Ingresa un numero de cupos entre 1 y 6."
+            )
+            return
+        }
+        if (cupos < 1) {
+            uiState = uiState.copy(
+                errorMessage = "El minimo es de 1 pasajero."
+            )
+            return
+        }
+        if (cupos > CUPO_MAXIMO) {
+            uiState = uiState.copy(
+                errorMessage = "El maximo es de 6 pasajeros."
             )
             return
         }
 
-        val cuposNumero = uiState.cupos.toIntOrNull()
-
-        if (cuposNumero == null || cuposNumero <= 0) {
+        if (
+            uiState.fecha.isBlank() ||
+            uiState.hora.isBlank() ||
+            !CatalogoChile.esSeleccionValida(origenRegion, origenComuna) ||
+            !CatalogoChile.esSeleccionValida(destinoRegion, destinoComuna)
+        ) {
             uiState = uiState.copy(
-                errorMessage = "Los cupos deben ser un numero mayor a 0."
+                errorMessage = "Los campos no pueden estar vacios."
             )
             return
         }
@@ -153,12 +194,14 @@ class JornadaViewModel : ViewModel() {
                 val fecha = "${fechaPartes[2]}-${fechaPartes[1].padStart(2, '0')}-${fechaPartes[0].padStart(2, '0')}"
                 val hora = "${horaPartes[0].padStart(2, '0')}:${horaPartes[1].padStart(2, '0')}:00"
 
-                val request = VueloRequest(fecha, hora, cuposNumero, origen.trim(), destino.trim())
+                val request = VueloRequest(fecha, hora, cupos, origen, destino)
                 RetrofitVuelo.api.crear(request)
 
                 uiState = JornadaModel()
-                origen = ""
-                destino = ""
+                origenRegion = ""
+                origenComuna = ""
+                destinoRegion = ""
+                destinoComuna = ""
                 onSuccess()
             } catch (e: Exception) {
                 uiState = uiState.copy(

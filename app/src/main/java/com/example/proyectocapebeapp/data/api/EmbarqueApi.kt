@@ -2,6 +2,9 @@
 package com.example.proyectocapebeapp.data.api
 
 import com.example.proyectocapebeapp.model.EmbarqueResponse
+import com.example.proyectocapebeapp.model.QrTemporalResponse
+import com.example.proyectocapebeapp.model.ValidarQrRequest
+import com.example.proyectocapebeapp.model.CheckinEstadoResponse
 import okhttp3.RequestBody
 import retrofit2.http.Body
 import retrofit2.http.GET
@@ -29,4 +32,19 @@ interface EmbarqueApi {
         @Path("id") id: Long,
         @Body datos: Map<String, String>
     ): EmbarqueResponse
+    // El invitado solicita un QR temporal válido a Operaciones.
+    @POST("api/v1/checkin/qr/{inscripcionId}")
+    suspend fun obtenerQrTemporal(
+        @Path("inscripcionId") inscripcionId: Long
+    ): QrTemporalResponse
+
+    @POST("api/v1/checkin/validar")
+    suspend fun validarQr(
+        @Body request: ValidarQrRequest
+    ): CheckinEstadoResponse
+
+    @POST("api/v1/checkin/no-asistio/{inscripcionId}")
+    suspend fun marcarNoAsistio(
+        @Path("inscripcionId") inscripcionId: Long
+    ): CheckinEstadoResponse
 }
