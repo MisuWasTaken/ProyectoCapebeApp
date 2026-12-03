@@ -140,7 +140,8 @@ fun VerInscritosScreen(
 
         Spacer(modifier = Modifier.height(12.dp))
 
-        val error = jornadaViewModel.errorVuelos ?: inscripcionViewModel.mensaje
+        val error = jornadaViewModel.errorVuelos ?: inscripcionViewModel.mensaje ?:
+                if (vueloSeleccionado == null) inscripcionViewModel.errorCupos else null
 
         if (error != null) {
             Card(

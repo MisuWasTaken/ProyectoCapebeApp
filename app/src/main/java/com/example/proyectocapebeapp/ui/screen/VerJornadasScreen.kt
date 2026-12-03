@@ -23,16 +23,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.EventSeat
 import androidx.compose.material.icons.filled.FlightTakeoff
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -56,6 +53,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.proyectocapebeapp.model.VueloResponse
+import com.example.proyectocapebeapp.ui.components.DatosVuelo
+import com.example.proyectocapebeapp.ui.components.FiltroListaVuelos
+import com.example.proyectocapebeapp.ui.components.GrupoVuelos
+import com.example.proyectocapebeapp.ui.components.OrdenVuelos
+import com.example.proyectocapebeapp.ui.components.fechaHoraActualChile
+import com.example.proyectocapebeapp.ui.components.filtrarVuelos
+import com.example.proyectocapebeapp.ui.components.estadoCuposVuelo
+import com.example.proyectocapebeapp.ui.components.puedeInscribirse
 import com.example.proyectocapebeapp.ui.viewmodel.InscripcionViewModel
 import com.example.proyectocapebeapp.ui.viewmodel.JornadaViewModel
 private val BluePrimary = Color(0xFF0D47A1)
@@ -66,7 +71,6 @@ private val TextDark = Color(0xFF1E293B)
 private val TextMuted = Color(0xFF64748B)
 private val StatusGreen = Color(0xFF16A34A)
 private val StatusRed = Color(0xFFDC2626)
-private val StatusOrange = Color(0xFFD97706)
 
 @Composable
 fun VerJornadasScreen(
@@ -76,23 +80,18 @@ fun VerJornadasScreen(
     inscripcionViewModel: InscripcionViewModel = viewModel()
 ) {
     val context = LocalContext.current
-    var proximosPrimero by remember { mutableStateOf(true) }
+    var busqueda by remember { mutableStateOf("") }
+    var orden by remember { mutableStateOf(OrdenVuelos.PROXIMOS) }
     val jornadas = viewModel.vuelosBackend
+    val ahora = fechaHoraActualChile()
     val jornadasDisponibles = jornadas.filter { jornada ->
-        val partes = jornada.fecha.split("-")
-        val fecha = "${partes[2].toInt()}/${partes[1].toInt()}/${partes[0]}"
-        viewModel.esVueloFuturo(fecha, jornada.hora.take(5)) &&
-                jornada.estado == "DISPONIBLE"
-    }.let { disponibles ->
-        if (proximosPrimero) {
-            disponibles.sortedBy { "${it.fecha} ${it.hora}" }
-        } else {
-            disponibles.sortedByDescending { "${it.fecha} ${it.hora}" }
-        }
+        jornada.estado == "DISPONIBLE" && "${jornada.fecha} ${jornada.hora.take(5)}" > ahora
     }
+    val jornadasFiltradas = filtrarVuelos(jornadasDisponibles, busqueda, orden, ahora)
 
     var jornadaSeleccionada by remember { mutableStateOf<VueloResponse?>(null) }
     var consentimientoAceptado by remember { mutableStateOf(false) }
+    var inscripcionIntentada by remember { mutableStateOf(false) }
     val permisoNotificaciones = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) {}
@@ -104,8 +103,8 @@ fun VerJornadasScreen(
         )
     }
 
-    LaunchedEffect(jornadas) {
-        inscripcionViewModel.cargarCuposBackend(jornadas)
+    LaunchedEffect(jornadasDisponibles) {
+        inscripcionViewModel.cargarCuposBackend(jornadasDisponibles)
     }
     Column(
         modifier = Modifier
@@ -149,26 +148,27 @@ fun VerJornadasScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        Button(
-            onClick = { proximosPrimero = !proximosPrimero },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = BlueSecondary)
-        ) {
-            Text(if (proximosPrimero) "Orden: Proximos vuelos" else "Orden: Vuelos mas lejanos")
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        val error = viewModel.errorVuelos ?: inscripcionViewModel.mensaje
+        FiltroListaVuelos(
+            busqueda, { busqueda = it }, orden, { orden = it },
+            jornadasFiltradas.size, jornadasDisponibles.size,
+            GrupoVuelos.TODOS, {}, mostrarGrupos = false
+        )
+        val error = viewModel.errorVuelos ?: inscripcionViewModel.mensaje ?: inscripcionViewModel.errorCupos
         if (error != null) {
-            Text(
-                text = error,
-                color = StatusRed,
-                fontSize = 13.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
+            Text(error, color = StatusRed, fontSize = 13.sp)
+            TextButton(onClick = {
+                viewModel.cargarVuelosBackend()
+                inscripcionViewModel.cargarVuelosInscritos(context, usuarioId)
+                inscripcionViewModel.cargarCuposBackend(jornadasDisponibles)
+            }) { Text("Actualizar vuelos", color = BluePrimary) }
         }
+        Spacer(modifier = Modifier.height(8.dp))
 
-        if (jornadasDisponibles.isEmpty()) {
+        if (viewModel.cargandoVuelos && jornadas.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = BlueSecondary)
+            }
+        } else if (jornadasFiltradas.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -184,7 +184,9 @@ fun VerJornadasScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "No hay vuelos disponibles por ahora.",
+                        text = if (viewModel.errorVuelos != null) "No se pudieron cargar los vuelos."
+                        else if (jornadasDisponibles.isEmpty()) "No hay vuelos disponibles por ahora."
+                        else "No se encontraron vuelos.",
                         color = TextMuted,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
@@ -196,23 +198,18 @@ fun VerJornadasScreen(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                items(jornadasDisponibles) { jornada ->
-                    val estaInscrito = inscripcionViewModel.vuelosInscritos.contains(jornada.id)
-                    val cupos = inscripcionViewModel.cuposBackend[jornada.id] ?: 0
-                    val sinCupos = cupos <= 0
-                    val partes = jornada.fecha.split("-")
-                    val fecha = "${partes[2].toInt()}/${partes[1].toInt()}/${partes[0]}"
+                items(jornadasFiltradas, key = { it.id }) { jornada ->
                     JornadaCardItem(
-                        fecha = fecha,
-                        hora = jornada.hora.take(5),
-                        cupos = cupos,
-                        cuposTotales = jornada.cupos,
-                        estado = jornada.estado,
-                        estaInscrito = estaInscrito,
-                        sinCupos = sinCupos,
+                        vuelo = jornada,
+                        cupos = inscripcionViewModel.cuposBackend[jornada.id],
+                        cargandoCupos = jornada.id in inscripcionViewModel.cuposPendientes,
+                        estaInscrito = inscripcionViewModel.inscripcionesConsultadas &&
+                                jornada.id in inscripcionViewModel.vuelosInscritos,
+                        inscripcionesConsultadas = inscripcionViewModel.inscripcionesConsultadas,
                         onInscribirClick = {
                             jornadaSeleccionada = jornada
                             consentimientoAceptado = false
+                            inscripcionIntentada = false
                         }
                     )
                 }
@@ -247,8 +244,10 @@ fun VerJornadasScreen(
     if (jornadaSeleccionada != null) {
         AlertDialog(
             onDismissRequest = {
-                jornadaSeleccionada = null
-                consentimientoAceptado = false
+                if (!inscripcionViewModel.inscribiendo) {
+                    jornadaSeleccionada = null
+                    consentimientoAceptado = false
+                }
             },
             title = {
                 Text(
@@ -259,6 +258,8 @@ fun VerJornadasScreen(
             },
             text = {
                 Column {
+                    Text("${jornadaSeleccionada?.origen} → ${jornadaSeleccionada?.destino}", fontWeight = FontWeight.Bold, color = TextDark)
+                    Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = "Para completar tu inscripcion debes aceptar las condiciones del vuelo recreativo.",
                         color = TextDark,
@@ -287,14 +288,18 @@ fun VerJornadasScreen(
                             fontWeight = FontWeight.Medium
                         )
                     }
+                    if (inscripcionIntentada && inscripcionViewModel.mensaje != null) {
+                        Text(inscripcionViewModel.mensaje ?: "", color = StatusRed, fontSize = 12.sp)
+                    }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = consentimientoAceptado,
+                    enabled = consentimientoAceptado && !inscripcionViewModel.inscribiendo,
                     onClick = {
                         val vuelo = jornadaSeleccionada
                         if (vuelo != null) {
+                            inscripcionIntentada = true
                             inscripcionViewModel.inscribirseEnVuelo(
                                 context = context,
                                 usuarioId = usuarioId,
@@ -319,7 +324,7 @@ fun VerJornadasScreen(
                                     ).show()
                                     jornadaSeleccionada = null
                                     consentimientoAceptado = false
-                                    inscripcionViewModel.cargarCuposBackend(jornadas)
+                                    inscripcionViewModel.cargarCuposBackend(jornadasDisponibles)
                                 }
                             )
                         }
@@ -327,11 +332,12 @@ fun VerJornadasScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = BluePrimary),
                     shape = RoundedCornerShape(10.dp)
                 ) {
-                    Text(text = "Confirmar inscripcion", color = Color.White)
+                    Text(text = if (inscripcionViewModel.inscribiendo) "Inscribiendo..." else "Confirmar inscripción", color = Color.White)
                 }
             },
             dismissButton = {
                 TextButton(
+                    enabled = !inscripcionViewModel.inscribiendo,
                     onClick = {
                         jornadaSeleccionada = null
                         consentimientoAceptado = false
@@ -346,142 +352,51 @@ fun VerJornadasScreen(
 }
 @Composable
 private fun JornadaCardItem(
-    fecha: String,
-    hora: String,
-    cupos: Int,
-    cuposTotales: Int,
-    estado: String,
+    vuelo: VueloResponse,
+    cupos: Int?,
+    cargandoCupos: Boolean,
     estaInscrito: Boolean,
-    sinCupos: Boolean,
+    inscripcionesConsultadas: Boolean,
     onInscribirClick: () -> Unit
 ) {
+    val etiqueta = estadoCuposVuelo(cupos, cargandoCupos, estaInscrito)
+    val colorEstado = when (etiqueta) {
+        "Inscrito", "Disponible" -> StatusGreen
+        "Agotado" -> StatusRed
+        else -> TextMuted
+    }
+    val detalle = if (cupos == null) "Capacidad: ${vuelo.cupos} · Cupos por confirmar"
+    else "$cupos de ${vuelo.cupos} cupos libres"
+
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = CardBg),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "VUELO",
-                    fontWeight = FontWeight.ExtraBold,
-                    color = BlueSecondary,
-                    fontSize = 12.sp,
-                    letterSpacing = 1.sp
-                )
-                val chipBg = when {
-                    estaInscrito -> StatusOrange.copy(alpha = 0.12f)
-                    sinCupos -> StatusRed.copy(alpha = 0.12f)
-                    else -> StatusGreen.copy(alpha = 0.12f)
-                }
-                val chipText = when {
-                    estaInscrito -> StatusOrange
-                    sinCupos -> StatusRed
-                    else -> StatusGreen
-                }
-                val chipLabel = when {
-                    estaInscrito -> "Inscrito"
-                    sinCupos -> "Agotado"
-                    else -> if (estado == "DISPONIBLE") "Disponible" else estado
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50.dp))
-                        .background(chipBg)
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Text(
-                        text = chipLabel,
-                        color = chipText,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
+        Column(modifier = Modifier.padding(16.dp)) {
+            DatosVuelo(vuelo, detalle, etiqueta, colorEstado)
             Spacer(modifier = Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                JornadaInfoRow(
-                    icon = Icons.Default.CalendarToday,
-                    label = "Fecha",
-                    value = fecha
-                )
-                JornadaInfoRow(
-                    icon = Icons.Default.Schedule,
-                    label = "Hora",
-                    value = hora
-                )
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-            JornadaInfoRow(
-                icon = Icons.Default.EventSeat,
-                label = "Disponibilidad",
-                value = "$cupos de $cuposTotales cupos libres"
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
             Button(
                 onClick = onInscribirClick,
-                enabled = !estaInscrito && !sinCupos,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = BlueSecondary,
-                    disabledContainerColor = Color.LightGray
-                ),
+                enabled = puedeInscribirse(cupos, estaInscrito, inscripcionesConsultadas),
+                colors = ButtonDefaults.buttonColors(containerColor = BlueSecondary),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                modifier = Modifier.fillMaxWidth().height(46.dp)
             ) {
                 Text(
                     text = when {
-                        estaInscrito -> "Ya estas inscrito"
-                        sinCupos -> "Sin cupos disponibles"
+                        estaInscrito -> "Ya estás inscrito"
+                        cupos == 0 -> "Sin cupos disponibles"
+                        cupos == null && cargandoCupos -> "Consultando cupos..."
+                        cupos == null -> "Cupos sin confirmar"
+                        !inscripcionesConsultadas -> "Verificando inscripción"
                         else -> "Inscribirme al vuelo"
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
                 )
             }
-        }
-    }
-}
-@Composable
-private fun JornadaInfoRow(
-    icon: ImageVector,
-    label: String,
-    value: String
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = BlueSecondary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Column {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                color = TextMuted,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = value,
-                fontSize = 13.sp,
-                color = TextDark,
-                fontWeight = FontWeight.SemiBold
-            )
         }
     }
 }

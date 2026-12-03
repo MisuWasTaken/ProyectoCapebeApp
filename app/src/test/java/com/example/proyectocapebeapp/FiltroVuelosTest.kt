@@ -4,6 +4,8 @@ import com.example.proyectocapebeapp.model.VueloResponse
 import com.example.proyectocapebeapp.ui.components.GrupoVuelos
 import com.example.proyectocapebeapp.ui.components.OrdenVuelos
 import com.example.proyectocapebeapp.ui.components.filtrarVuelos
+import com.example.proyectocapebeapp.ui.components.estadoCuposVuelo
+import com.example.proyectocapebeapp.ui.components.puedeInscribirse
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -61,5 +63,22 @@ class FiltroVuelosTest {
         assertEquals(listOf(21L, 19L, 18L), filtrarVuelos(registros, "", OrdenVuelos.PROXIMOS, ahora, GrupoVuelos.HISTORIAL).map { it.id })
         assertEquals(listOf(19L), filtrarVuelos(registros, "#19", OrdenVuelos.PROXIMOS, ahora, GrupoVuelos.HISTORIAL).map { it.id })
         assertEquals(emptyList<VueloResponse>(), filtrarVuelos(registros, "#19", OrdenVuelos.PROXIMOS, ahora, GrupoVuelos.VIGENTES))
+    }
+    @Test
+    fun distinguirCuposPendientesDeAgotados() {
+        assertEquals("Consultando", estadoCuposVuelo(null, true, false))
+        assertEquals("Por confirmar", estadoCuposVuelo(null, false, false))
+        assertEquals("Agotado", estadoCuposVuelo(0, false, false))
+        assertEquals("Disponible", estadoCuposVuelo(3, false, false))
+        assertEquals("Inscrito", estadoCuposVuelo(0, false, true))
+    }
+
+    @Test
+    fun permitirInscripcionSoloConCuposConfirmados() {
+        assertEquals(false, puedeInscribirse(null, false, true))
+        assertEquals(false, puedeInscribirse(0, false, true))
+        assertEquals(false, puedeInscribirse(3, true, true))
+        assertEquals(false, puedeInscribirse(3, false, false))
+        assertEquals(true, puedeInscribirse(3, false, true))
     }
 }

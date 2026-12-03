@@ -90,3 +90,17 @@ fun filtrarVuelos(
         OrdenVuelos.PRIMEROS_CREADOS -> filtrados.sortedBy { it.id }
     }
 }
+
+fun estadoCuposVuelo(cupos: Int?, cargando: Boolean, inscrito: Boolean): String {
+    return when {
+        inscrito -> "Inscrito"
+        cupos == 0 -> "Agotado"
+        cupos == null && cargando -> "Consultando"
+        cupos == null -> "Por confirmar"
+        else -> "Disponible"
+    }
+}
+
+fun puedeInscribirse(cupos: Int?, inscrito: Boolean, inscripcionesConsultadas: Boolean): Boolean {
+    return !inscrito && inscripcionesConsultadas && cupos != null && cupos > 0
+}

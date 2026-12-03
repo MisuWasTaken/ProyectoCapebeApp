@@ -17,10 +17,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Flight
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,7 +40,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -53,6 +51,9 @@ import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.proyectocapebeapp.ui.components.DatosVuelo
+import com.example.proyectocapebeapp.ui.components.FiltroListaVuelos
+import com.example.proyectocapebeapp.ui.components.GrupoVuelos
 import com.example.proyectocapebeapp.ui.components.OrdenVuelos
 import com.example.proyectocapebeapp.ui.components.filtrarVuelos
 import com.example.proyectocapebeapp.ui.components.estadoVueloPantalla
@@ -78,7 +79,10 @@ fun MisVuelosScreen(
     var inscripcionQrActiva by remember { mutableStateOf<Long?>(null) }
     var descripcionVueloQr by remember { mutableStateOf("") }
     val context = LocalContext.current
-    val vuelos = filtrarVuelos(viewModel.misVuelos, "", OrdenVuelos.PROXIMOS)
+    var busqueda by remember { mutableStateOf("") }
+    var orden by remember { mutableStateOf(OrdenVuelos.PROXIMOS) }
+    var grupo by remember { mutableStateOf(GrupoVuelos.TODOS) }
+    val vuelos = filtrarVuelos(viewModel.misVuelos, busqueda, orden, grupo = grupo)
     LaunchedEffect(Unit) {
         viewModel.cargarMisVuelos(
             context = context,
@@ -119,21 +123,30 @@ fun MisVuelosScreen(
                     )
                 )
                 Text(
-                    text = "Consulta tus vuelos programados",
+                    text = "Consulta tus reservas e historial",
                     style = MaterialTheme.typography.bodySmall.copy(color = TextMuted)
                 )
             }
         }
         Spacer(modifier = Modifier.height(16.dp))
+        FiltroListaVuelos(busqueda, { busqueda = it }, orden, { orden = it },
+            vuelos.size, viewModel.misVuelos.size, grupo, { grupo = it })
+        Spacer(modifier = Modifier.height(8.dp))
         if (viewModel.mensaje != null) {
             Text(
                 text = viewModel.mensaje ?: "",
                 color = Color.Red,
                 fontSize = 13.sp
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            TextButton(onClick = { viewModel.cargarMisVuelos(context, usuarioId) }) {
+                Text("Actualizar mis vuelos", color = BluePrimary)
+            }
         }
-        if (vuelos.isEmpty()) {
+        if (viewModel.cargandoMisVuelos && viewModel.misVuelos.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = BlueSecondary)
+            }
+        } else if (vuelos.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -149,7 +162,11 @@ fun MisVuelosScreen(
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Todavia no estas inscrito en ningun vuelo.",
+                        text = when {
+                            viewModel.mensaje != null -> "No se pudieron cargar tus vuelos."
+                            viewModel.misVuelos.isEmpty() -> "Todavía no estás inscrito en ningún vuelo."
+                            else -> "No se encontraron vuelos en este filtro."
+                        },
                         color = TextMuted,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium
@@ -178,77 +195,35 @@ fun MisVuelosScreen(
                         Column(
                             modifier = Modifier.padding(16.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "VUELO #${vuelo.id}",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = BlueSecondary,
-                                    fontSize = 12.sp,
-                                    letterSpacing = 1.sp
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50.dp))
-                                        .background(estadoColor.copy(alpha = 0.12f))
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (vuelo.estado == "DISPONIBLE") "Inscrito" else estadoVueloPantalla(vuelo.estado),
-                                        color = estadoColor,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = "${vuelo.origen} → ${vuelo.destino}",
-                                fontWeight = FontWeight.Bold,
-                                color = TextDark,
-                                fontSize = 17.sp
+                            DatosVuelo(
+                                vuelo,
+                                etiquetaEstado = if (vuelo.estado == "DISPONIBLE") "Inscrito" else estadoVueloPantalla(vuelo.estado),
+                                colorEstado = estadoColor
                             )
-                            Spacer(modifier = Modifier.height(14.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                VueloInfoRow(
-                                    icon = Icons.Default.CalendarToday,
-                                    label = "Fecha",
-                                    value = vuelo.fecha.split("-").let {
-                                        "${it[2].toInt()}/${it[1].toInt()}/${it[0]}"
-                                    }
+                            Spacer(modifier = Modifier.height(12.dp))
+                            if (historico) {
+                                Text(
+                                    if (vuelo.estado == "CANCELADO") "Esta reserva fue cancelada." else "El período de check-in terminó.",
+                                    color = TextMuted,
+                                    fontSize = 12.sp
                                 )
-                                VueloInfoRow(
-                                    icon = Icons.Default.Schedule,
-                                    label = "Hora",
-                                    value = vuelo.hora.take(5)
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(14.dp))
-                            val inscripcionId = viewModel.inscripcionesDeMisVuelos
-                                .firstOrNull { it.vueloId == vuelo.id }?.id
-                            OutlinedButton(
-                                onClick = {
-                                    if (inscripcionId != null) {
-                                        descripcionVueloQr = "Vuelo del ${vuelo.fecha} a las ${vuelo.hora.take(5)}"
-                                        inscripcionQrActiva = inscripcionId
-                                    }
-                                },
-                                enabled = inscripcionId != null && !historico,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Default.QrCode, contentDescription = null)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(when (vuelo.estado) {
-                                    "FINALIZADO" -> "Check-in finalizado"
-                                    "CANCELADO" -> "Vuelo cancelado"
-                                    else -> "Mostrar QR de check-in"
-                                })
+                            } else {
+                                val inscripcionId = viewModel.inscripcionesDeMisVuelos
+                                    .firstOrNull { it.vueloId == vuelo.id }?.id
+                                OutlinedButton(
+                                    onClick = {
+                                        if (inscripcionId != null) {
+                                            descripcionVueloQr = "Vuelo del ${vuelo.fecha} a las ${vuelo.hora.take(5)}"
+                                            inscripcionQrActiva = inscripcionId
+                                        }
+                                    },
+                                    enabled = inscripcionId != null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.QrCode, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Mostrar QR de check-in")
+                                }
                             }
                         }
                     }
@@ -282,13 +257,12 @@ fun MisVuelosScreen(
         }
     }
 
-    // El código solo se solicita mientras este diálogo está abierto.
     val qrInscripcionId = inscripcionQrActiva
     if (qrInscripcionId != null) {
         LaunchedEffect(qrInscripcionId) {
             while (true) {
                 qrViewModel.cargarQr(qrInscripcionId)
-                delay(25_000L) // El servidor emitirá tokens con vigencia de 30 segundos.
+                delay(25_000L)
             }
         }
         AlertDialog(
@@ -334,37 +308,6 @@ fun MisVuelosScreen(
         )
     }
 }
-@Composable
-private fun VueloInfoRow(
-    icon: ImageVector,
-    label: String,
-    value: String
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = BlueSecondary,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Column {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                color = TextMuted,
-                fontWeight = FontWeight.Medium
-            )
-            Text(
-                text = value,
-                fontSize = 13.sp,
-                color = TextDark,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
 private fun crearCodigoQr(texto: String): Bitmap {
     val matriz = QRCodeWriter().encode(texto, BarcodeFormat.QR_CODE, 360, 360)
     val ancho = matriz.width

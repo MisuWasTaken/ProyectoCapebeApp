@@ -15,6 +15,10 @@ import com.example.proyectocapebeapp.model.PasajeroInscritoModel
 import com.example.proyectocapebeapp.model.VueloResponse
 import com.example.proyectocapebeapp.notification.NotificacionHelper
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.awaitAll
 import retrofit2.HttpException
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -47,6 +51,26 @@ class InscripcionViewModel : ViewModel() {
     var cuposBackend by mutableStateOf<Map<Long, Int>>(emptyMap())
         private set
 
+    var cuposPendientes by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
+    var errorCupos by mutableStateOf<String?>(null)
+        private set
+
+    var inscripcionesConsultadas by mutableStateOf(false)
+        private set
+
+    var cargandoInscripciones by mutableStateOf(false)
+        private set
+
+    var cargandoMisVuelos by mutableStateOf(false)
+        private set
+
+    var inscribiendo by mutableStateOf(false)
+        private set
+
+    private var consultaCupos: Job? = null
+
     fun inscribirseEnVuelo(
         context: Context,
         usuarioId: Int,
@@ -55,6 +79,8 @@ class InscripcionViewModel : ViewModel() {
         hora: String,
         onSuccess: () -> Unit
     ) {
+        if (inscribiendo) return
+        inscribiendo = true
         viewModelScope.launch {
             mensaje = null
             try {
@@ -76,7 +102,7 @@ class InscripcionViewModel : ViewModel() {
 
                 val inscripcion = RetrofitInscripcion.api.crear(request)
 
-                vuelosInscritos = vuelosInscritos + jornadaId
+                vuelosInscritos = (vuelosInscritos + jornadaId).distinct()
                 onSuccess()
 
                 try {
@@ -86,10 +112,14 @@ class InscripcionViewModel : ViewModel() {
                         fecha = fecha,
                         hora = hora
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     mensaje = "Inscripcion guardada, pero fallo el recordatorio."
                 }
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: HttpException) {
                 mensaje = when (e.code()) {
                     409 -> "Ya estas inscrito o el vuelo no tiene cupos."
@@ -99,11 +129,16 @@ class InscripcionViewModel : ViewModel() {
                 }
             } catch (e: Exception) {
                 mensaje = "No se pudo conectar con el servicio de inscripciones."
+            } finally {
+                inscribiendo = false
             }
         }
     }
 
     fun cargarVuelosInscritos(context: Context, usuarioId: Int) {
+        if (cargandoInscripciones) return
+        cargandoInscripciones = true
+        inscripcionesConsultadas = false
         viewModelScope.launch {
             try {
                 val db = AppDatabase.getDatabase(context)
@@ -116,16 +151,24 @@ class InscripcionViewModel : ViewModel() {
 
                 val inscripciones = RetrofitInscripcion.api.obtenerPorEmail(usuario.email)
                 vuelosInscritos = inscripciones.map { it.vueloId }
+                inscripcionesConsultadas = true
                 mensaje = null
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mensaje = "No se pudieron consultar tus inscripciones."
+            } finally {
+                cargandoInscripciones = false
             }
         }
     }
 
     fun cargarMisVuelos(context: Context, usuarioId: Int) {
+        if (cargandoMisVuelos) return
+        cargandoMisVuelos = true
         viewModelScope.launch {
+            mensaje = null
             try {
                 val db = AppDatabase.getDatabase(context)
                 val usuario = db.usuarioDao().getUserById(usuarioId)
@@ -144,26 +187,39 @@ class InscripcionViewModel : ViewModel() {
 
                 mensaje = null
 
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mensaje = "No se pudieron cargar tus vuelos."
+            } finally {
+                cargandoMisVuelos = false
             }
         }
     }
 
     fun cargarCuposBackend(vuelos: List<VueloResponse>) {
-        viewModelScope.launch {
-            try {
-                val cupos = mutableMapOf<Long, Int>()
+        consultaCupos?.cancel()
+        cuposBackend = emptyMap()
+        cuposPendientes = vuelos.map { it.id }.toSet()
+        errorCupos = null
 
-                for (vuelo in vuelos) {
-                    val inscritos = RetrofitInscripcion.api.contarPorVuelo(vuelo.id)
-                    cupos[vuelo.id] = (vuelo.cupos - inscritos).coerceAtLeast(0)
+        consultaCupos = viewModelScope.launch {
+            for (grupo in vuelos.distinctBy { it.id }.chunked(4)) {
+                coroutineScope {
+                    grupo.map { vuelo ->
+                        async {
+                            try {
+                                val inscritos = RetrofitInscripcion.api.contarPorVuelo(vuelo.id)
+                                cuposBackend = cuposBackend + (vuelo.id to (vuelo.cupos - inscritos).coerceAtLeast(0))
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                errorCupos = "No se pudieron consultar algunos cupos. Intenta actualizar."
+                            }
+                            cuposPendientes = cuposPendientes - vuelo.id
+                        }
+                    }.awaitAll()
                 }
-
-                cuposBackend = cupos
-
-            } catch (e: Exception) {
-                mensaje = "No se pudieron consultar los cupos disponibles."
             }
         }
     }

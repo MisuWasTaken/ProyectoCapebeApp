@@ -62,7 +62,8 @@ fun FiltroListaVuelos(
     cantidad: Int,
     total: Int,
     grupo: GrupoVuelos,
-    onGrupoChanged: (GrupoVuelos) -> Unit
+    onGrupoChanged: (GrupoVuelos) -> Unit,
+    mostrarGrupos: Boolean = true
 ) {
     var expandido by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
@@ -87,19 +88,21 @@ fun FiltroListaVuelos(
         modifier = Modifier.fillMaxWidth()
     )
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        GrupoVuelos.values().forEach { opcion ->
-            FilterChip(
-                selected = grupo == opcion,
-                onClick = {
-                    focusManager.clearFocus()
-                    onGrupoChanged(opcion)
-                },
-                label = { Text(opcion.texto, fontSize = 12.sp) }
-            )
+    if (mostrarGrupos) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            GrupoVuelos.values().forEach { opcion ->
+                FilterChip(
+                    selected = grupo == opcion,
+                    onClick = {
+                        focusManager.clearFocus()
+                        onGrupoChanged(opcion)
+                    },
+                    label = { Text(opcion.texto, fontSize = 12.sp) }
+                )
+            }
         }
     }
 
@@ -138,8 +141,13 @@ fun FiltroListaVuelos(
 }
 
 @Composable
-fun DatosVuelo(vuelo: VueloResponse, detalleCupos: String? = null) {
-    val estadoColor = when (vuelo.estado) {
+fun DatosVuelo(
+    vuelo: VueloResponse,
+    detalleCupos: String? = null,
+    etiquetaEstado: String = estadoVueloPantalla(vuelo.estado),
+    colorEstado: Color? = null
+) {
+    val estadoColor = colorEstado ?: when (vuelo.estado) {
         "DISPONIBLE" -> StatusGreen
         "CERRADO" -> Color(0xFFD97706)
         "CANCELADO" -> StatusRed
@@ -160,7 +168,7 @@ fun DatosVuelo(vuelo: VueloResponse, detalleCupos: String? = null) {
             modifier = Modifier.background(estadoColor.copy(alpha = 0.1f), RoundedCornerShape(50.dp))
                 .padding(horizontal = 10.dp, vertical = 4.dp)
         ) {
-            Text(estadoVueloPantalla(vuelo.estado), color = estadoColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Text(etiquetaEstado, color = estadoColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
         }
     }
     Spacer(modifier = Modifier.height(8.dp))
